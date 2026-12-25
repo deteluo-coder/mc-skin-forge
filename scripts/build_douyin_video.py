@@ -513,13 +513,13 @@ def main() -> None:
                 sub = frac / 0.72
                 if sub < 0.34:
                     frame = bg_cyan.copy()
-                    sk, ttl, sub_t, ps = skin_armor, "💎 钻石战甲 + 👑 黄金王冠", "MC 玩家 DNA 动了！独立 3D 外层护甲", "wave"
+                    sk, ttl, sub_t, ps = skin_armor, "★ 钻石战甲 + 黄金王冠", "MC 玩家 DNA 动了！独立 3D 外层护甲", "wave"
                 elif sub < 0.67:
                     frame = bg_gold.copy()
-                    sk, ttl, sub_t, ps = skin_hanfu, "🏮 国潮新中式盘扣装", "玄黑朱红滚边 + 3D 立体方框眼镜", "walk"
+                    sk, ttl, sub_t, ps = skin_hanfu, "★ 国潮新中式盘扣装", "玄黑朱红滚边 + 3D 立体方框眼镜", "walk"
                 else:
                     frame = bg_cyan.copy()
-                    sk, ttl, sub_t, ps = skin_cyber, "⚡ 赛博机能风 + 3D 耳机", "炭黑荧光青条纹 + 9 套穿搭盲盒随心换", "walk"
+                    sk, ttl, sub_t, ps = skin_cyber, "★ 赛博机能风 + 3D 耳机", "炭黑荧光青条纹 + 9 套穿搭盲盒随心换", "walk"
                 d = ImageDraw.Draw(frame)
                 draw_centered_text(d, W // 2, 275, ttl, F_LG, fill=(248, 250, 252, 255), stroke_w=4)
                 draw_centered_text(d, W // 2, 348, sub_t, F_SM, fill=(250, 204, 21, 255))
@@ -540,7 +540,7 @@ def main() -> None:
                     y_ui = 445
                     d.rounded_rectangle([58, y_ui - 12, 58 + sc_w + 24, y_ui + sc_h + 12], radius=22, fill=(18, 24, 36, 255), outline=(59, 130, 246, 255), width=4)
                     frame.alpha_composite(shot_res, (70, y_ui))
-                feats = ["🖌️ 3D 表面画笔 / 吸管 / 橡皮擦", "🎬 一键录 6 秒 9:16 炫酷展示视频", "📦 一键打包 64× / 128× / 256× ZIP"]
+                feats = ["● 3D 表面画笔 / 吸管 / 橡皮擦自由精修", "● 一键录 6 秒 9:16 抖音炫酷展示视频", "● 一键打包 64× / 128× / 256× 全套 ZIP"]
                 for i, ft in enumerate(feats):
                     fy = 1095 + i * 70
                     d.rounded_rectangle([120, fy, 920, fy + 56], radius=14, fill=(18, 26, 42, 235), outline=(96, 165, 250, 200), width=2)
@@ -576,7 +576,7 @@ def main() -> None:
             draw_centered_text(d, 522, 962, "Java 国际版 · 手机基岩版 · 网易版 100% 兼容", F_SM, fill=(134, 239, 172, 255))
 
             d.rounded_rectangle([140, 1075, 904, 1185], radius=22, fill=(225, 29, 72, 245), outline=(253, 224, 71, 255), width=4)
-            draw_centered_text(d, 522, 1106, "❤️ 点赞收藏 · 评论区扣【皮肤】领开源地址", F_MD, fill=(255, 255, 255, 255), stroke_w=2)
+            draw_centered_text(d, 522, 1106, "★ 点赞收藏 · 评论区扣【皮肤】领开源地址", F_MD, fill=(255, 255, 255, 255), stroke_w=2)
 
         # 叠加双行弹性字幕（非黑屏转场帧）
         if not (sid == "hook" and lt > seg["dur"] - 0.26):
