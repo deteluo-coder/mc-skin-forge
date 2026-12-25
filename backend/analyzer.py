@@ -152,21 +152,23 @@ def detect_face_region(img: Image.Image, manual_crop: Optional[List[float]] = No
             if clf is None:
                 continue
             min_sz = max(32, int(min(sw, sh) * 0.12))
-            faces = clf.detectMultiScale(gray_eq, scaleFactor=1.08, minNeighbors=4, minSize=(min_sz, min_sz))
-            for (fx, fy, fw, fh) in faces:
-                cx = (fx + fw * 0.5) / sw
-                cy = (fy + fh * 0.5) / sh
-                center_w = 1.0 - 0.55 * math.hypot(cx - 0.5, cy - 0.42)
-                area_r = (fw * fh) / float(sw * sh)
-                # 检查框内皮肤占比，避免误检背景纹理
-                box_skin = float(skin_mask[fy : fy + fh, fx : fx + fw].mean())
-                score = area_r * max(0.2, center_w) * (0.4 + box_skin)
-                if box_skin > 0.18 and score > best_score:
-                    best_score = score
-                    best_box = (fx, fy, fw, fh)
+            for g_img, mn in ((gray, 3), (gray_eq, 3)):
+                faces = clf.detectMultiScale(g_img, scaleFactor=1.06, minNeighbors=mn, minSize=(min_sz, min_sz))
+                for (fx, fy, fw, fh) in faces:
+                    cx = (fx + fw * 0.5) / sw
+                    cy = (fy + fh * 0.5) / sh
+                    center_w = 1.0 - 0.55 * math.hypot(cx - 0.5, cy - 0.42)
+                    area_r = (fw * fh) / float(sw * sh)
+                    box_skin = float(skin_mask[fy : fy + fh, fx : fx + fw].mean())
+                    score = area_r * max(0.2, center_w) * (0.4 + box_skin)
+                    if box_skin > 0.16 and score > best_score:
+                        best_score = score
+                        best_box = (fx, fy, fw, fh)
+                if best_box is not None:
+                    break
             if best_box is not None:
                 method = "opencv_haar"
-                conf = min(0.96, 0.72 + best_score * 1.2)
+                conf = min(0.96, 0.78 + best_score * 1.2)
                 break
 
     # 2) 检测是否为紧密特写照片（Haar 常漏检占满画面的大头特写！）
@@ -201,11 +203,12 @@ def detect_face_region(img: Image.Image, manual_crop: Optional[List[float]] = No
                 sc = (len(xs) / float(sw * sh)) * (1.2 - 0.5 * abs(cx - 0.5) - 0.6 * max(0.0, cy - 0.55))
                 if sc > best_comp_score:
                     best_comp_score = sc
-                    # 防止把裸露脖子/肩膀算太高，将框裁为偏上的正方形
-                    side = min(max(bw, int(bh * 0.82)), min(sw, sh))
+                    # 贴合面部椭圆内切框，避免把左右背景虚化带进 256×256 贴脸方框
+                    side = min(int(min(bw, bh) * 0.84), min(sw, sh))
                     cx_px = (x0 + x1) * 0.5
+                    cy_px = y0 + bh * 0.46
                     fx = int(max(0, min(sw - side, cx_px - side * 0.5)))
-                    fy = int(max(0, min(sh - side, y0)))
+                    fy = int(max(0, min(sh - side, cy_px - side * 0.5)))
                     best_box = (fx, fy, side, side)
             if best_box is not None:
                 method = "skin_connected_component"
@@ -218,12 +221,11 @@ def detect_face_region(img: Image.Image, manual_crop: Optional[List[float]] = No
         conf = 0.45
 
     fx, fy, fw, fh = best_box
-    # 转为略微舒展的人脸框（如果是 Haar 检测到的人脸，稍微上下留 5% 眉额与下巴余量）
+    # Haar 人脸框默认带些许左右外沿，内收 8% 让贴脸模式满屏五官无背景露边
     if method == "opencv_haar":
-        pad = int(fw * 0.05)
-        side = min(min(sw, sh), max(fw, fh) + pad * 2)
+        side = max(24, int(min(fw, fh) * 0.90))
         cx_px = fx + fw * 0.5
-        cy_px = fy + fh * 0.5
+        cy_px = fy + fh * 0.50
         fx = int(max(0, min(sw - side, cx_px - side * 0.5)))
         fy = int(max(0, min(sh - side, cy_px - side * 0.5)))
         fw = fh = side
@@ -430,11 +432,11 @@ def detect_glasses(face_arr: np.ndarray, lm: Dict[str, Any]) -> Dict[str, Any]:
     cheek_mid_g = float(grad[int(H * 0.64) : int(H * 0.74), int(W * 0.14) : int(W * 0.28)].mean())
     baseline_g = float(max(0.05, min(0.35, 0.5 * (forehead_g + cheek_mid_g))))
 
-    # 5) 墨镜检测（眼眶内部极暗）
+    # 5) 墨镜检测：真实墨镜镜片内部整体极暗（连 75% 高分位也 < 额头亮度的 38%），避免把黑框普通眼镜+浓眉误判为墨镜
     forehead_luma = float(gray[int(H * 0.05) : int(H * 0.18), int(W * 0.35) : int(W * 0.65)].mean()) + 1e-5
-    ll_roi = gray[int(max(0, (ly - 0.04) * H)) : int(min(H, (ly + 0.08) * H)), int(max(0, (lx - 0.09) * W)) : int(min(W, (lx + 0.09) * W))]
-    rl_roi = gray[int(max(0, (ry - 0.04) * H)) : int(min(H, (ry + 0.08) * H)), int(max(0, (rx - 0.09) * W)) : int(min(W, (rx + 0.09) * W))]
-    lens_dark_ratio = float(0.5 * (float(ll_roi.mean()) + float(rl_roi.mean())) / forehead_luma) if (ll_roi.size and rl_roi.size) else 1.0
+    ll_roi = gray[int(max(0, (ly - 0.03) * H)) : int(min(H, (ly + 0.09) * H)), int(max(0, (lx - 0.08) * W)) : int(min(W, (lx + 0.08) * W))]
+    rl_roi = gray[int(max(0, (ry - 0.03) * H)) : int(min(H, (ry + 0.09) * H)), int(max(0, (rx - 0.08) * W)) : int(min(W, (rx + 0.08) * W))]
+    lens_dark_ratio = float(0.5 * (float(np.percentile(ll_roi, 75)) + float(np.percentile(rl_roi, 75))) / forehead_luma) if (ll_roi.size and rl_roi.size) else 1.0
 
     # 综合眼镜置信度：必须同时具备一定鼻梁横桥信号 OR 显著眼下镜框弧线
     rim_contrast = max(0.0, circle_score - baseline_g * 1.15)
@@ -456,12 +458,12 @@ def detect_glasses(face_arr: np.ndarray, lm: Dict[str, Any]) -> Dict[str, Any]:
 
     frame_luma = 0.299 * frame_rgb[0] + 0.587 * frame_rgb[1] + 0.114 * frame_rgb[2]
 
-    if lens_dark_ratio < 0.46 and (bridge_score >= 0.20 or rim_contrast >= 0.20):
+    if lens_dark_ratio < 0.36 and (bridge_score >= 0.20 or rim_contrast >= 0.20):
         style = "sunglasses"
         glasses_conf = max(glasses_conf, 0.90)
         frame_rgb = (34, 36, 42)
     elif glasses_conf >= 0.42:
-        if frame_luma < 56 and bridge_score > 0.55 and rect_corner_score > 0.55:
+        if frame_luma < 56 and bridge_score > 0.55 and rect_corner_score > 0.48:
             style = "thick_black"
         elif rect_corner_score > circle_score * 1.08:
             style = "rect_wire"
@@ -589,18 +591,20 @@ def extract_palettes(full_img: Image.Image, face_arr: np.ndarray, crop_box: List
         ])
         bg_med = np.median(bg_corners, axis=0)
 
-        hy0 = int(max(0, (ny - nh * 0.28) * FH))
-        hy1 = int(min(FH, (ny + nh * 0.10) * FH))
-        hx0 = int(max(0, (nx + nw * 0.18) * FW))
-        hx1 = int(min(FW, (nx + nw * 0.82) * FW))
+        hy0 = int(max(0, (ny - nh * 0.24) * FH))
+        hy1 = int(min(FH, (ny + nh * 0.04) * FH))
+        hx0 = int(max(0, (nx + nw * 0.24) * FW))
+        hx1 = int(min(FW, (nx + nw * 0.76) * FW))
         if hy1 > hy0 + 4 and hx1 > hx0 + 4:
-            h_roi = full_arr[hy0:hy1, hx0:hx1].reshape(-1, 3)
-            dist_bg = np.linalg.norm(h_roi.astype(np.float32) - bg_med, axis=1)
-            fg_hair = h_roi[dist_bg > 28]
-            if len(fg_hair) > 30:
-                hl = fg_hair.mean(axis=1)
-                # 排除高光与肤色
-                hair_seed_rgb = tuple(int(round(v)) for v in np.median(fg_hair[hl <= np.percentile(hl, 55)], axis=0))
+            h_block = full_arr[hy0:hy1, hx0:hx1]
+            h_skin = compute_skin_mask(h_block)
+            h_roi = h_block[~h_skin]
+            if len(h_roi) > 25:
+                dist_bg = np.linalg.norm(h_roi.astype(np.float32) - bg_med, axis=1)
+                fg_hair = h_roi[dist_bg > 22]
+                if len(fg_hair) > 20:
+                    hl = fg_hair.mean(axis=1)
+                    hair_seed_rgb = tuple(int(round(v)) for v in np.median(fg_hair[hl <= np.percentile(hl, 35)], axis=0))
 
         # 粗略检查双颊下方至肩部是否有大面积同发色像素 -> 推断长发/短发
         sy0 = int(min(FH - 4, (ny + nh * 0.75) * FH))
@@ -619,10 +623,10 @@ def extract_palettes(full_img: Image.Image, face_arr: np.ndarray, crop_box: List
             if match_hair > 0.38:
                 hair_style = "long_straight"
 
-    hair_deep = adjust_hsv_rgb(hair_seed_rgb, sat_mul=1.08, val_mul=0.62, hue_shift_deg=-3)
+    hair_deep = adjust_hsv_rgb(hair_seed_rgb, sat_mul=1.08, val_mul=0.62, hue_shift_deg=-2)
     hair_dark = hair_seed_rgb
-    hair_mid = adjust_hsv_rgb(hair_seed_rgb, sat_mul=0.95, val_mul=1.35, hue_shift_deg=2)
-    hair_hi = adjust_hsv_rgb(hair_seed_rgb, sat_mul=0.88, val_mul=1.78, hue_shift_deg=4)
+    hair_mid = adjust_hsv_rgb(hair_seed_rgb, sat_mul=1.02, val_mul=1.22, hue_shift_deg=2)
+    hair_hi = adjust_hsv_rgb(hair_seed_rgb, sat_mul=0.96, val_mul=1.42, hue_shift_deg=3)
 
     # 5) 服装主色检测（若照片包含上半身）
     outfit_detected = False

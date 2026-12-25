@@ -62,11 +62,11 @@ SCENES = [
     },
     {
         "id": "tech",
-        "voice": "拖入一张照片，四十五毫秒纯本地自动定位人脸、识别圆框眼镜和真实肤色！同步生成原版六十四、高清精绘和原图贴脸三个版本！",
+        "voice": "拖入一张照片，几十毫秒纯本地自动定位人脸、识别眼镜框型和真实肤色！同步生成原版六十四、高清精绘和原图贴脸三个版本！",
         "subtitles": [
-            (0.00, 0.36, "拖入照片 45 毫秒直出", "纯本地定位人脸与圆框眼镜"),
+            (0.00, 0.36, "拖入照片 毫秒级本地直出", "自动定位人脸 · 识别眼镜与肤色"),
             (0.36, 0.68, "一图同步生成三版本", "64× 原版 · 128× 精绘"),
-            (0.68, 1.00, "更有 256× 原图贴脸版", "3D 金属圆框立体悬浮！"),
+            (0.68, 1.00, "更有 256× 原图贴脸版", "3D 立体眼镜悬浮在脸上！"),
         ],
         "pad_after": 0.25,
     },
@@ -342,6 +342,17 @@ def main() -> None:
     src_photo = Image.open(args.photo).convert("RGB")
     analysis = analyze_portrait(src_photo)
     spec_base = analysis["skin_spec"]
+    meta_info = analysis["meta"]
+    crop_box = spec_base.get("crop_box", [0.0, 0.0, 1.0, 1.0])
+    g_cn = {
+        "none": "无眼镜（清爽裸眼）",
+        "round_wire": "细金属圆框眼镜",
+        "rect_wire": "细金属方框眼镜",
+        "thick_black": "复古黑框眼镜",
+        "sunglasses": "深色墨镜",
+    }.get(spec_base["glasses"]["style"], "立体眼镜")
+    g_conf = int(round(meta_info["glasses_metrics"]["confidence"] * 100))
+    f_cn = {"closeup": "紧密正面特写", "portrait": "半身人像", "fullbody": "全身人像"}.get(meta_info["framing"], "人像")
 
     def make_variant(res: str, fmode: str, outfit: str, acc: str = "none"):
         sp = json.loads(json.dumps(spec_base))
@@ -351,16 +362,18 @@ def main() -> None:
         sp["outfit"]["accessory"] = acc
         return generate_skin(sp, src_photo)
 
-    skin_64 = make_variant("64", "crafted", "preppy")
-    skin_128 = make_variant("128", "crafted", "preppy")
+    skin_64 = make_variant("64", "crafted", spec_base["outfit"]["style"])
+    skin_128 = make_variant("128", "crafted", spec_base["outfit"]["style"])
     skin_256 = make_variant("256", "photo", "hoodie")
     skin_armor = make_variant("128", "crafted", "armor", "crown")
     skin_hanfu = make_variant("128", "crafted", "hanfu", "none")
     skin_cyber = make_variant("128", "crafted", "cyber", "headphones")
 
-    # 准备照片素材与模拟“AI发糊失败品”对照图
-    photo_sq = src_photo.resize((400, 400), Image.Resampling.LANCZOS)
-    bad_ai = src_photo.resize((9, 9), Image.Resampling.BILINEAR).resize((400, 400), Image.Resampling.NEAREST).filter(ImageFilter.GaussianBlur(2.2))
+    # 准备照片素材与模拟“AI发糊失败品”对照图（按人脸裁切框取方图，防止半身照对比失焦）
+    sw_p, sh_p = src_photo.size
+    side_p = min(sw_p, sh_p)
+    photo_sq = src_photo.crop(((sw_p - side_p) // 2, (sh_p - side_p) // 2, (sw_p + side_p) // 2, (sh_p + side_p) // 2)).resize((400, 400), Image.Resampling.LANCZOS)
+    bad_ai = photo_sq.resize((9, 9), Image.Resampling.BILINEAR).resize((400, 400), Image.Resampling.NEAREST).filter(ImageFilter.GaussianBlur(2.2))
     # 故意叠一点紫底伪影模拟普通 AI 扩散失败
     bad_draw = ImageDraw.Draw(bad_ai)
     bad_draw.rectangle([0, 0, 400, 56], fill=(168, 56, 198))
@@ -467,15 +480,21 @@ def main() -> None:
                 ms_val = int(round(45 * ease_out_cubic(min(1.0, sub_k * 1.4))))
                 draw_centered_text(d, W // 2, 345, f"单张耗时仅 {ms_val} ms · 零外部 API", F_MD, fill=(74, 222, 128, 255))
 
-                # 中央扫描照片框
+                # 中央扫描照片框 + 实时绘制算法定位到的绿色人脸框
                 bx, by, bs = 240, 450, 560
                 d.rounded_rectangle([bx - 14, by - 14, bx + bs + 14, by + bs + 14], radius=24, fill=(18, 24, 36, 255), outline=(34, 197, 94, 255), width=4)
                 frame.paste(src_photo.resize((bs, bs), Image.Resampling.LANCZOS), (bx, by))
+                # 绿色人脸检测框
+                fx0 = bx + int(crop_box[0] * bs)
+                fy0 = by + int(crop_box[1] * bs)
+                fx1 = bx + int((crop_box[0] + crop_box[2]) * bs)
+                fy1 = by + int((crop_box[1] + crop_box[3]) * bs)
+                d.rectangle([fx0, fy0, fx1, fy1], outline=(34, 197, 94, 255), width=4)
                 # 绿色动态扫描线
                 sy = by + int(((sub_k * 2.2) % 1.0) * bs)
                 d.line([(bx, sy), (bx + bs, sy)], fill=(34, 197, 94, 240), width=5)
-                # 识别特征数据卡
-                tags = ["✓ 人脸定位：紧密正面特写", "✓ 眼镜识别：细金属圆框（置信度 98%）", "✓ 色阶提取：真实暖调肤色 + 眉发色"]
+                # 识别特征数据卡（动态填入真实解析指标）
+                tags = [f"✓ 人脸定位：{f_cn}", f"✓ 眼镜识别：{g_cn}（置信度 {g_conf}%）", "✓ 色阶提取：真实肤色 + 发色 + 上衣主色"]
                 for i, tg in enumerate(tags):
                     ty = 1055 + i * 74
                     d.rounded_rectangle([120, ty, 920, ty + 58], radius=14, fill=(18, 26, 40, 235), outline=(34, 197, 94, 180), width=2)
@@ -487,10 +506,10 @@ def main() -> None:
                     cur_skin, badge, sub_lbl = skin_64, "版本 ① · 64×64 原版通用", "Java 官网 / 基岩版 / 网易版 直接上传"
                     col_b = (59, 130, 246)
                 elif sub_k < 0.62:
-                    cur_skin, badge, sub_lbl = skin_128, "版本 ② · 128×128 精绘高清", "16×16 精致五官 + 3D 浮空金属圆框"
+                    cur_skin, badge, sub_lbl = skin_128, "版本 ② · 128×128 精绘高清", "16×16 精致五官 + 3D 立体悬浮眼镜"
                     col_b = (34, 197, 94)
                 else:
-                    cur_skin, badge, sub_lbl = skin_256, "版本 ③ · 256×256 原图贴脸", "神态 100% 还原 + 1px 立体悬浮眼镜！"
+                    cur_skin, badge, sub_lbl = skin_256, "版本 ③ · 256×256 原图贴脸", "神态高还原 + 1px 立体悬浮眼镜！"
                     col_b = (245, 158, 11)
 
                 draw_centered_text(d, W // 2, 275, badge, F_LG, fill=(*col_b, 255), stroke_w=4)

@@ -627,6 +627,11 @@ def _draw_photo_head(img: Image.Image, src_img: Image.Image, spec: Dict[str, Any
         for dx in range(U):
             pr, pg, pb, _ = face_resized.getpixel((dx, dy))
             c = (pr, pg, pb, 255)
+            # 清理半身照下颌左右两角漏出的冷色背景虚化像素，自然融入肤色阴影
+            if dy > face_h * 0.62 and abs(dx - (U - 1) * 0.5) > U * 0.34:
+                is_cool_bg = (pb > pr - 4) or (abs(pr - pal["skin_base"][0]) + abs(pg - pal["skin_base"][1]) + abs(pb - pal["skin_base"][2]) > 145)
+                if is_cool_bg:
+                    c = pal["skin_shade"]
             if dy == 0:
                 c = lerp_rgba(img.getpixel((fx + dx, fy + hair_top)), c, 0.72)
             elif dy == face_h - 1:
@@ -682,17 +687,22 @@ def _draw_photo_head(img: Image.Image, src_img: Image.Image, spec: Dict[str, Any
 
         rim_half = 0.52 if scale >= 4 else 0.48
         if g_style == "thick_black":
-            rim_half = 0.90 if scale >= 4 else 0.65
+            rim_half = 0.62 if scale >= 4 else 0.54
 
         for dy in range(U):
             for dx in range(U):
                 px_c, py_c = dx + 0.5, dy + 0.5
                 if g_style in ("rect_wire", "thick_black"):
-                    dl = max(abs(px_c - l_cx) / max(1.0, l_rad), abs(py_c - l_cy) / max(1.0, l_rad * 0.78))
-                    dr = max(abs(px_c - r_cx) / max(1.0, r_rad), abs(py_c - r_cy) / max(1.0, r_rad * 0.78))
-                    on_l = abs(dl - 1.0) <= (rim_half / max(2.0, l_rad))
-                    on_r = abs(dr - 1.0) <= (rim_half / max(2.0, r_rad))
-                    in_l, in_r = dl < 1.0 - (rim_half / max(2.0, l_rad)), dr < 1.0 - (rim_half / max(2.0, r_rad))
+                    # 扁长矩形框更贴合真实黑框/方框眼镜比例
+                    rx_w = max(2.0, l_rad * 0.96)
+                    ry_h = max(1.8, l_rad * 0.56)
+                    rrx_w = max(2.0, r_rad * 0.96)
+                    rry_h = max(1.8, r_rad * 0.56)
+                    dl = max(abs(px_c - l_cx) / rx_w, abs(py_c - l_cy) / ry_h)
+                    dr = max(abs(px_c - r_cx) / rrx_w, abs(py_c - r_cy) / rry_h)
+                    on_l = abs(dl - 1.0) <= (rim_half / ry_h)
+                    on_r = abs(dr - 1.0) <= (rim_half / rry_h)
+                    in_l, in_r = dl < 1.0 - (rim_half / ry_h), dr < 1.0 - (rim_half / rry_h)
                 else:
                     dl = math.hypot(px_c - l_cx, py_c - l_cy)
                     dr = math.hypot(px_c - r_cx, py_c - r_cy)

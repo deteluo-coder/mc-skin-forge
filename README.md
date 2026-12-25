@@ -10,6 +10,10 @@
 
 ![MC Skin Forge 效果预览](docs/showcase.png)
 
+> **工坊实时界面预览**（示例人像采用 [StockSnap CC0 公共领域免版权人像](docs/demo_cc0_portrait.jpg)，纯本地毫秒级自动识别人脸与黑框眼镜）：
+>
+> ![MC Skin Forge 工坊界面实测](docs/studio_ui_preview.png)
+
 ---
 
 ## ✨ 为什么比市面上的 AI 皮肤生成器更好用？
