@@ -135,19 +135,31 @@ def find_ffmpeg() -> str:
 
 
 async def synth_voices(tmp_dir: Path) -> List[Tuple[Path, float]]:
-    """逐幕调用 edge-tts 生成清晰中文男声配音并测量精确时长。"""
+    """逐幕调用 edge-tts 生成清晰中文男声配音（带断点缓存与自动重试），并测量精确时长。"""
     ff = find_ffmpeg()
-    ffprobe = str(Path(ff).with_name("ffprobe.exe"))
     results = []
     for sc in SCENES:
         mp3 = tmp_dir / f"vo_{sc['id']}.mp3"
         wav = tmp_dir / f"vo_{sc['id']}.wav"
-        comm = edge_tts.Communicate(sc["voice"], voice="zh-CN-YunxiNeural", rate="+10%", pitch="+2Hz")
-        await comm.save(str(mp3))
-        subprocess.run(
-            [ff, "-y", "-i", str(mp3), "-ar", str(SR), "-ac", "1", "-c:a", "pcm_s16le", str(wav)],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        if not (wav.exists() and wav.stat().st_size > 8000):
+            last_err = None
+            voices = ("zh-CN-YunxiNeural", "zh-CN-YunxiNeural", "zh-CN-YunyangNeural", "zh-CN-XiaoxiaoNeural")
+            for attempt, voice in enumerate(voices, 1):
+                try:
+                    comm = edge_tts.Communicate(sc["voice"], voice=voice, rate="+10%", pitch="+2Hz")
+                    await comm.save(str(mp3))
+                    subprocess.run(
+                        [ff, "-y", "-i", str(mp3), "-ar", str(SR), "-ac", "1", "-c:a", "pcm_s16le", str(wav)],
+                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+                    last_err = None
+                    break
+                except Exception as exc:
+                    last_err = exc
+                    print(f"  [配音重试 {attempt}/{len(voices)}] {sc['id']}: {exc}")
+                    await asyncio.sleep(1.5 * attempt)
+            if last_err is not None:
+                raise last_err
         with wave.open(str(wav), "rb") as wf:
             dur = wf.getnframes() / float(wf.getframerate())
         results.append((wav, dur))
