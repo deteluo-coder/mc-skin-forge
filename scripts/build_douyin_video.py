@@ -375,19 +375,20 @@ def main() -> None:
     bg_gold = make_base_backdrop((235, 165, 50))
     bg_cyan = make_base_backdrop((34, 211, 238))
 
-    print("3/4 正在实时渲染 1080×1920 30fps 视频帧并编码 MP4...")
+    print("3/4 正在实时渲染 1080×1920 30fps 视频帧并编码 MP4...", flush=True)
     ff = find_ffmpeg()
+    ff_log = open(tmp_dir / "ffmpeg.log", "wb")
     cmd = [
         ff, "-y",
         "-f", "rawvideo", "-vcodec", "rawvideo", "-pix_fmt", "rgb24",
         "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
         "-i", str(mixed_wav),
-        "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", str(SR),
         "-movflags", "+faststart", "-shortest",
         str(out_mp4),
     ]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=ff_log)
 
     # 关键帧抽检导出，方便后续视觉自检
     sample_frames = {int(seg["start"] * FPS + seg["dur"] * FPS * 0.52): seg["id"] for seg in timeline}
@@ -446,7 +447,7 @@ def main() -> None:
             # 3D 旋转主角色大舞台
             d.ellipse([260, 1065, 790, 1155], fill=(8, 12, 20, 180))
             yaw = -25.0 + ease_out_cubic(frac) * 390.0
-            im3d = render_minecraft_3d(skin_128, width=660, height=760, yaw_deg=yaw, pitch_deg=10, dist=52, target_y=16.5, pose="idle", t_sec=lt, supersample=1)
+            im3d = render_minecraft_3d(skin_128, width=330, height=380, yaw_deg=yaw, pitch_deg=10, dist=52, target_y=16.5, pose="idle", t_sec=lt, supersample=1).resize((660, 760), Image.Resampling.NEAREST)
             frame.alpha_composite(im3d, (195, 415 + int((1 - pop) * 45)))
 
             # 三个硬核卖点胶囊
@@ -497,7 +498,7 @@ def main() -> None:
 
                 # 头部大特写缓缓摆动展示 3D 浮空眼镜立体视差！
                 yaw = 32.0 * math.sin(sub_k * math.pi * 3.0)
-                im3d = render_minecraft_3d(cur_skin, width=760, height=780, yaw_deg=yaw, pitch_deg=6, dist=24.5, target_y=27.2, fov_deg=34, pose="idle", t_sec=lt, supersample=1)
+                im3d = render_minecraft_3d(cur_skin, width=380, height=390, yaw_deg=yaw, pitch_deg=6, dist=24.5, target_y=27.2, fov_deg=34, pose="idle", t_sec=lt, supersample=1).resize((760, 780), Image.Resampling.NEAREST)
                 frame.alpha_composite(im3d, (150, 420))
 
                 # 右上角同步展示对应 2D UV 贴图
@@ -524,7 +525,7 @@ def main() -> None:
                 draw_centered_text(d, W // 2, 348, sub_t, F_SM, fill=(250, 204, 21, 255))
                 d.ellipse([270, 1085, 790, 1175], fill=(8, 12, 20, 185))
                 yaw = -24 + ((sub * 3.0) % 1.0) * 68
-                im3d = render_minecraft_3d(sk, width=680, height=780, yaw_deg=yaw, pitch_deg=9, dist=53, target_y=16.2, pose=ps, t_sec=lt * 1.3, supersample=1)
+                im3d = render_minecraft_3d(sk, width=340, height=390, yaw_deg=yaw, pitch_deg=9, dist=53, target_y=16.2, pose=ps, t_sec=lt * 1.3, supersample=1).resize((680, 780), Image.Resampling.NEAREST)
                 frame.alpha_composite(im3d, (185, 405))
             else:
                 # 展示真实 Web 3D 工作室界面（3D 画笔 + 9:16 录屏按钮 + 质检 100/100）
@@ -567,7 +568,7 @@ def main() -> None:
                 d.text((110 + ox, sy + 64), st_d, font=F_XS, fill=(226, 232, 240, 255))
 
             # 右侧 3D 挥手道别角色
-            im3d = render_minecraft_3d(skin_armor, width=410, height=560, yaw_deg=-22 + 12 * math.sin(lt * 2.0), pitch_deg=8, dist=54, target_y=16.5, pose="wave", t_sec=lt, supersample=1)
+            im3d = render_minecraft_3d(skin_armor, width=205, height=280, yaw_deg=-22 + 12 * math.sin(lt * 2.0), pitch_deg=8, dist=54, target_y=16.5, pose="wave", t_sec=lt, supersample=1).resize((410, 560), Image.Resampling.NEAREST)
             frame.alpha_composite(im3d, (615, 455))
 
             # 底部全平台支持徽章 + 抖音互动引导
@@ -587,15 +588,18 @@ def main() -> None:
 
         assert proc.stdin is not None
         proc.stdin.write(rgb.tobytes())
+        if (fi + 1) % 200 == 0 or fi == total_frames - 1:
+            print(f"    已渲染 {fi + 1}/{total_frames} 帧 ({int((fi + 1) * 100 / total_frames)}%)", flush=True)
 
     assert proc.stdin is not None
     proc.stdin.close()
-    err_bytes = proc.stderr.read() if proc.stderr else b""
     ret = proc.wait()
+    ff_log.close()
     if ret != 0:
-        raise RuntimeError(f"FFmpeg 编码失败 (code={ret}):\n{err_bytes.decode('utf-8', errors='ignore')}")
+        err_txt = (tmp_dir / "ffmpeg.log").read_text(encoding="utf-8", errors="ignore")
+        raise RuntimeError(f"FFmpeg 编码失败 (code={ret}):\n{err_txt[-1200:]}")
 
-    print(f"4/4 视频渲染完成！已保存至: {out_mp4} ({out_mp4.stat().st_size / 1024 / 1024:.2f} MB)")
+    print(f"4/4 视频渲染完成！已保存至: {out_mp4} ({out_mp4.stat().st_size / 1024 / 1024:.2f} MB)", flush=True)
 
 
 if __name__ == "__main__":
