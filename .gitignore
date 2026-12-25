@@ -1,0 +1,21 @@
+# Python / 虚拟环境
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 本地导出与私密人像/视频成品（避免误传隐私照片与大体积视频）
+output/
+video_output/
+scratch/
+*.mp4
+*.webm
+*.wav
+*.mp3
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

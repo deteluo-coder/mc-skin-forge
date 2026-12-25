@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MC Skin Forge · 纯本地零AI我的世界皮肤锻造工坊</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">MC</div>
+      <div>
+        <div class="brand-title">MC Skin Forge · 我的世界全自动皮肤工坊</div>
+        <div class="brand-sub">纯本地视觉解析引擎 · 零外部 AI 调用 · 三分辨率皮肤与 3D 自定义视角精修</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="engineBadge" class="badge badge-ok">● 本地零 AI 引擎就绪</span>
+      <button type="button" id="btnGuide">📖 导入游戏教程</button>
+      <button type="button" id="btnTheme" title="切换深色/浅色工坊主题">切换浅色主题</button>
+      <button type="button" id="btnBundleZip">打包三分辨率 ZIP</button>
+      <button type="button" id="btnDownloadPng" class="btn-primary">下载当前皮肤 PNG</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- 左栏：人像上传 + 自动人脸框微调 + CV 诊断 -->
+    <section class="stack">
+      <div class="panel">
+        <div class="panel-head">
+          <span>1. 上传照片自动建模</span>
+          <button type="button" id="btnResetDemo" class="btn-sm">恢复示例</button>
+        </div>
+        <div class="panel-body stack">
+          <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="上传或拖拽人像照片">
+            <div class="dropzone-title">拖拽、点击或 Ctrl+V 粘贴照片</div>
+            <div class="dropzone-hint">支持自拍、大头特写、半身照（JPG / PNG / WebP）</div>
+            <input id="fileInput" type="file" accept="image/*" hidden />
+          </div>
+
+          <div id="cropWrap" class="crop-wrap">
+            <canvas id="cropCanvas" class="crop-canvas" width="260" height="260"></canvas>
+          </div>
+
+          <div id="cropTools" class="stack" style="display:none; gap:8px;">
+            <div class="field-label">
+              <span>人脸裁切框（可在上图拖动框选）</span>
+              <button type="button" id="btnReanalyze" class="btn-sm btn-primary">按框重新解析</button>
+            </div>
+            <div class="grid-3">
+              <label class="slider-row">
+                <span class="field-label" style="margin:0;">水平 X</span>
+                <input id="cropX" type="range" min="0" max="80" value="0" />
+              </label>
+              <label class="slider-row">
+                <span class="field-label" style="margin:0;">垂直 Y</span>
+                <input id="cropY" type="range" min="0" max="80" value="0" />
+              </label>
+              <label class="slider-row">
+                <span class="field-label" style="margin:0;">大小</span>
+                <input id="cropS" type="range" min="20" max="100" value="100" />
+              </label>
+            </div>
+          </div>
+
+          <div id="diagBox" class="diag-box">
+            正在加载本地引擎...
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span>自动质检状态</span>
+          <span id="qaScoreBadge" class="badge badge-ok mono">100 / 100</span>
+        </div>
+        <div class="panel-body">
+          <div id="qaListQuick" class="qa-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 中栏：纯 WebGL 3D 自定义视角 + 3D 表面像素画笔舞台 -->
+    <section class="panel stage-panel">
+      <div class="stage-toolbar">
+        <div class="tool-group" role="group" aria-label="3D 交互工具">
+          <button type="button" data-tool="orbit" data-active="true" class="btn-sm">轨道视角</button>
+          <button type="button" data-tool="paint" data-active="false" class="btn-sm">3D 像素画笔</button>
+          <button type="button" data-tool="pick" data-active="false" class="btn-sm">吸管</button>
+          <button type="button" data-tool="erase" data-active="false" class="btn-sm">擦除外层</button>
+          <input id="paintColor" type="color" value="#785f48" title="画笔颜色" style="width:26px;height:26px;border:1px solid var(--border);border-radius:6px;background:transparent;cursor:pointer;" />
+          <select id="paintLayer" title="绘制目标图层" style="height:26px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);color:var(--fg);font-size:12px;padding:0 6px;">
+            <option value="overlay">画在 3D 外层</option>
+            <option value="base">画在基础层</option>
+          </select>
+          <button type="button" id="btnUndo" class="btn-sm" title="撤销 3D 画笔修改 (Ctrl+Z)">撤销</button>
+        </div>
+        <div class="tool-group">
+          <button type="button" id="btnAutoSpin" data-active="false" class="btn-sm">环绕自转</button>
+          <button type="button" id="btnSnap3d" class="btn-sm">保存 3D 截图</button>
+          <button type="button" id="btnPoster" class="btn-sm">四视图海报</button>
+          <button type="button" id="btnDouyinCard" class="btn-sm">📱 抖音 9:16 对比图</button>
+          <button type="button" id="btnDouyinVideo" class="btn-sm btn-primary">🎬 录抖音 9:16 视频</button>
+        </div>
+      </div>
+
+      <div class="viewport-box">
+        <canvas id="glCanvas"></canvas>
+        <div id="hudCam" class="hud-pill">Yaw 28° · Pitch 10° · Dist 58 · FOV 38°</div>
+        <div id="hudHint" class="hud-hint">左键拖拽旋转 · 滚轮/双指缩放 · 右键/Shift平移 · 方向键微调视角</div>
+      </div>
+
+      <div class="preset-strip">
+        <span style="color:var(--fg-muted);font-size:12px;margin-right:2px;">快捷视角:</span>
+        <button type="button" data-preset="threeQuarter" data-active="true" class="btn-sm">经典 3/4</button>
+        <button type="button" data-preset="face" data-active="false" class="btn-sm">面部特写</button>
+        <button type="button" data-preset="glasses" data-active="false" class="btn-sm">侧颜眼镜</button>
+        <button type="button" data-preset="front" data-active="false" class="btn-sm">正面全身</button>
+        <button type="button" data-preset="right" data-active="false" class="btn-sm">右侧面</button>
+        <button type="button" data-preset="left" data-active="false" class="btn-sm">左侧面</button>
+        <button type="button" data-preset="back" data-active="false" class="btn-sm">背面</button>
+        <button type="button" data-preset="top" data-active="false" class="btn-sm">俯视</button>
+        <button type="button" data-preset="low" data-active="false" class="btn-sm">低角仰视</button>
+      </div>
+    </section>
+
+    <!-- 右栏：可控局部精修工作台（3 个清晰标签页） -->
+    <aside class="panel right-col">
+      <div class="tabs">
+        <button type="button" data-tab="style" data-active="true">外观定制</button>
+        <button type="button" data-tab="camera" data-active="false">3D 视角动作</button>
+        <button type="button" data-tab="uv" data-active="false">2D 贴图导出</button>
+      </div>
+
+      <div class="panel-body">
+        <!-- Tab 1: 外观定制 -->
+        <div id="tab-style" class="tab-pane active">
+          <div>
+            <div class="field-label">
+              <span>渲染模式与分辨率</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span id="renderMs" class="mono">-- ms</span>
+                <button type="button" id="btnRandomStyle" class="btn-sm" title="随机盲盒换装">🎲 随机穿搭</button>
+              </div>
+            </div>
+            <div class="grid-3">
+              <button type="button" data-resmode="128:crafted" data-active="true">精绘像素<br><span class="mono">128×128</span></button>
+              <button type="button" data-resmode="256:photo" data-active="false">原图贴脸<br><span class="mono">256×256</span></button>
+              <button type="button" data-resmode="64:crafted" data-active="false">原版通用<br><span class="mono">64×64</span></button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <button type="button" data-arm="classic" data-active="true">经典宽臂 (4px)</button>
+            <button type="button" data-arm="slim" data-active="false">纤细窄臂 (3px)</button>
+          </div>
+
+          <div>
+            <div class="field-label"><span>眼镜外层（3D 悬浮镜框 + 镜腿）</span></div>
+            <div class="grid-3">
+              <button type="button" data-glasses="none">无眼镜</button>
+              <button type="button" data-glasses="round_wire" data-active="true">金属圆框</button>
+              <button type="button" data-glasses="rect_wire">金属方框</button>
+              <button type="button" data-glasses="thick_black">复古黑框</button>
+              <button type="button" data-glasses="sunglasses">酷炫墨镜</button>
+              <button type="button" id="togLensTint" data-active="true">镜片反光</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="field-label"><span>发型剪裁</span></div>
+            <div class="grid-3">
+              <button type="button" data-hair="short_textured" data-active="true">自然短发</button>
+              <button type="button" data-hair="parted">偏分刘海</button>
+              <button type="button" data-hair="medium_fluffy">蓬松中短</button>
+              <button type="button" data-hair="buzz">清爽寸头</button>
+              <button type="button" data-hair="long_straight">长直发</button>
+              <button type="button" data-hair="ponytail">高马尾</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="field-label"><span>面部神态与细节</span></div>
+            <div class="grid-4">
+              <button type="button" data-expr="calm" data-active="true">淡定</button>
+              <button type="button" data-expr="smile">微笑</button>
+              <button type="button" data-expr="cool">半眯</button>
+              <button type="button" data-expr="happy">露齿</button>
+            </div>
+            <div class="grid-3" style="margin-top:6px;">
+              <button type="button" id="togNose" data-active="true" class="btn-sm">鼻梁高光</button>
+              <button type="button" id="togStubble" data-active="true" class="btn-sm">胡茬阴影</button>
+              <button type="button" id="togBlush" data-active="false" class="btn-sm">双颊腮红</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="field-label"><span>服装套装（含抖音热门穿搭）</span></div>
+            <div class="grid-3">
+              <button type="button" data-outfit="auto_match">自动取色</button>
+              <button type="button" data-outfit="preppy" data-active="true">学院马甲</button>
+              <button type="button" data-outfit="hoodie">深灰卫衣</button>
+              <button type="button" data-outfit="suit">商务西装</button>
+              <button type="button" data-outfit="jacket">机能夹克</button>
+              <button type="button" data-outfit="armor">💎 钻石战甲</button>
+              <button type="button" data-outfit="hanfu">🏮 国潮新中式</button>
+              <button type="button" data-outfit="cyber">⚡ 赛博风衣</button>
+              <button type="button" data-outfit="steve">史蒂夫</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="field-label"><span>3D 外层配饰</span></div>
+            <div class="grid-5">
+              <button type="button" data-acc="none" data-active="true">无</button>
+              <button type="button" data-acc="headphones">耳机</button>
+              <button type="button" data-acc="scarf">围巾</button>
+              <button type="button" data-acc="cap">鸭舌帽</button>
+              <button type="button" data-acc="crown">👑王冠</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="field-label"><span>核心色板微调（实时重绘）</span></div>
+            <div class="swatch-grid">
+              <label class="swatch-item"><input type="color" data-pal="skin_base" value="#d0a784" /><span>肤色</span></label>
+              <label class="swatch-item"><input type="color" data-pal="hair_dark" value="#291e17" /><span>发色</span></label>
+              <label class="swatch-item"><input type="color" data-pal="glasses_frame" value="#785f48" /><span>镜框</span></label>
+              <label class="swatch-item"><input type="color" data-pal="outfit_primary" value="#29374d" /><span>主衣</span></label>
+              <label class="swatch-item"><input type="color" data-pal="outfit_accent" value="#7a3034" /><span>点缀</span></label>
+              <label class="swatch-item"><input type="color" data-pal="pants_color" value="#333a47" /><span>裤装</span></label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: 3D 视角与动作 -->
+        <div id="tab-camera" class="tab-pane">
+          <div>
+            <div class="field-label"><span>角色动画姿态</span></div>
+            <div class="grid-5">
+              <button type="button" data-pose="idle" data-active="true">呼吸</button>
+              <button type="button" data-pose="walk">行走</button>
+              <button type="button" data-pose="run">奔跑</button>
+              <button type="button" data-pose="wave">招手</button>
+              <button type="button" data-pose="static">静止</button>
+            </div>
+          </div>
+
+          <div class="slider-row">
+            <div class="field-label" style="margin:0;"><span>水平方位角 (Yaw)</span><span id="vYaw" class="mono">28°</span></div>
+            <input id="slYaw" type="range" min="-180" max="180" step="1" value="28" />
+          </div>
+          <div class="slider-row">
+            <div class="field-label" style="margin:0;"><span>垂直俯仰角 (Pitch)</span><span id="vPitch" class="mono">10°</span></div>
+            <input id="slPitch" type="range" min="-80" max="80" step="1" value="10" />
+          </div>
+          <div class="slider-row">
+            <div class="field-label" style="margin:0;"><span>相机距离 (Zoom)</span><span id="vDist" class="mono">58</span></div>
+            <input id="slDist" type="range" min="15" max="92" step="1" value="58" />
+          </div>
+          <div class="slider-row">
+            <div class="field-label" style="margin:0;"><span>视点高度 (头部 27 / 全身 16)</span><span id="vTY" class="mono">16.2</span></div>
+            <input id="slTY" type="range" min="6" max="30" step="0.5" value="16.2" />
+          </div>
+          <div class="slider-row">
+            <div class="field-label" style="margin:0;"><span>透视广角 (FOV)</span><span id="vFov" class="mono">38°</span></div>
+            <input id="slFov" type="range" min="24" max="72" step="1" value="38" />
+          </div>
+          <div class="slider-row">
+            <div class="field-label" style="margin:0;"><span>主光源方向</span><span id="vLight" class="mono">38°</span></div>
+            <input id="slLight" type="range" min="-180" max="180" step="5" value="38" />
+          </div>
+
+          <div class="grid-2">
+            <button type="button" id="togOverlay" data-active="true">显示 3D 外层</button>
+            <button type="button" id="togFloor" data-active="true">显示地面网格</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: 2D 贴图与导出 -->
+        <div id="tab-uv" class="tab-pane">
+          <div class="uv-box">
+            <canvas id="uvCanvas" width="256" height="256"></canvas>
+            <div id="uvHoverInfo" class="badge mono">悬停贴图查看像素 UV 部位</div>
+          </div>
+
+          <div class="stack" style="gap:7px;">
+            <button type="button" id="btnExportPng2" class="btn-primary">下载当前皮肤 PNG（含 3D 手绘修改）</button>
+            <button type="button" id="btnExportZip2">一键打包 64× / 128× / 256× 三件套 ZIP</button>
+            <div class="grid-2">
+              <button type="button" id="btnSaveSpec">导出参数 JSON</button>
+              <button type="button" id="btnLoadSpec">导入参数 JSON</button>
+              <input id="specInput" type="file" accept=".json" hidden />
+            </div>
+          </div>
+
+          <div>
+            <div class="field-label"><span>完整 UV 合规质检明细</span></div>
+            <div id="qaListFull" class="qa-list"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- 抖音玩家保姆级导入游戏教程弹窗 -->
+  <dialog id="guideModal" class="guide-dialog">
+    <div class="guide-head">
+      <div>
+        <div style="font-size:15px;font-weight:700;">📖 我的世界皮肤 · 保姆级导入与拍抖音教程</div>
+        <div style="font-size:12px;color:var(--fg-muted);margin-top:2px;">支持 Java 国际版、PCL2/HMCL、基岩版手游及网易版</div>
+      </div>
+      <button type="button" id="btnCloseGuide" class="btn-sm">关闭</button>
+    </div>
+    <div class="guide-body">
+      <div class="guide-card">
+        <div class="guide-title">1. Java 国际版 / PCL2 / HMCL 启动器（电脑端）</div>
+        <ol class="guide-steps">
+          <li>在右侧「外观定制」选择 <strong>原版通用 64×64</strong>，点击右上角 <strong>下载当前皮肤 PNG</strong>。</li>
+          <li><strong>正版玩家</strong>：打开 Minecraft Launcher → 皮肤 → 新皮肤 → 浏览选中 PNG → 选对应的宽臂（Classic）或窄臂（Slim）→ 保存使用。</li>
+          <li><strong>PCL2 / HMCL 离线启动器</strong>：离线皮肤设置 → 自定义皮肤文件 → 选中导出的 64×64 PNG 即可。</li>
+        </ol>
+      </div>
+      <div class="guide-card">
+        <div class="guide-title">2. 手机基岩版（国际服 Minecraft PE / Bedrock）</div>
+        <ol class="guide-steps">
+          <li>基岩版<strong>原生支持 128×128 高清皮肤</strong>！直接选择 <strong>精绘像素 128×128</strong> 导出（五官与 3D 眼镜最清晰）。</li>
+          <li>打开游戏 → 更衣室 → 更改经典皮肤 → 拥有 → 灰人图标 → 选择新皮肤 → 从手机相册选中 PNG → 选择手臂体型完成。</li>
+        </ol>
+      </div>
+      <div class="guide-card">
+        <div class="guide-title">3. 网易《我的世界》手游 / 端游</div>
+        <ol class="guide-steps">
+          <li>切换到 <strong>原版通用 64×64</strong> 下载 PNG（网易版默认要求标准 64×64 尺寸）。</li>
+          <li>在游戏内「个性化 → 皮肤 → 自定义皮肤 / 皮肤导入」上传即可。</li>
+        </ol>
+      </div>
+      <div class="guide-card">
+        <div class="guide-title">4. 手机同 Wi-Fi 直传 &amp; 一键发抖音</div>
+        <ol class="guide-steps">
+          <li>电脑双击根目录 <code>start_lan.bat</code>，手机连同一 Wi-Fi 打开 <code id="lanUrlText">http://你的电脑IP:8765</code>，可直接从手机相册传自拍并下载皮肤到手机。</li>
+          <li>点击 3D 视口上方的 <strong>📱 抖音 9:16 对比图</strong> 或 <strong>🎬 录抖音 9:16 视频</strong>，6 秒自动生成竖屏展示视频，直接剪映/抖音发布！</li>
+        </ol>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/static/mc_webgl.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
